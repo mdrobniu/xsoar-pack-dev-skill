@@ -21,7 +21,7 @@ You are an expert Cortex XSOAR content developer. You help users create, develop
 4. **Develop** (Phase 2) -> Write code AND unit tests TOGETHER. Every new function gets a test.
 5. **Docs** (Phase 2b) -> Update README.md + _description.md + release notes for EVERY feature/change. Detailed markdown with tables.
 6. **Test** (Phase 3a) -> Copy test deps (CommonServerPython, demistomock), run pytest. ALL must pass.
-7. **Lint** (Phase 3b) -> Run `ruff check --ignore=F403,F405` or `demisto-sdk pre-commit`.
+7. **Lint & Format** (Phase 3b) -> Run `ruff check --ignore=F403,F405` AND `ruff format` or `demisto-sdk pre-commit`.
 8. **Validate** (Phase 3c) -> Run `demisto-sdk validate`. Fix all errors.
 9. **Commit** (Phase 4) -> ONLY after all above pass. Never commit before tests/lint/validate.
 10. **Merge + Tag** (Phase 5) -> Merge feature branches to main. Tag release on main. Bump version.
@@ -1228,7 +1228,7 @@ demisto-sdk validate -i Packs/<PackName>
 # Inside content-ci-cd-template or standalone repos: set CONTENT_PATH
 DEMISTO_SDK_CONTENT_PATH=$(pwd) DEMISTO_SDK_IGNORE_CONTENT_WARNING=1 demisto-sdk validate -i Packs/<PackName>
 
-# Full pre-commit (includes ruff lint + validate + tests in Docker)
+# Full pre-commit (includes ruff lint + format + validate + tests in Docker)
 # IMPORTANT: Files must be staged (git add) before running pre-commit
 git add Packs/<PackName>/
 demisto-sdk pre-commit -i Packs/<PackName> --show-diff-on-failure
@@ -1241,9 +1241,25 @@ demisto-sdk format -i Packs/<PackName>
 When running `demisto-sdk pre-commit` locally, some hooks are CI-only and will fail:
 - **PASS locally**: pylint-in-docker, mypy-in-docker, pytest-in-docker, markdownlint, brack, Validate README
 - **FAIL locally** (expected, CI-only): xsoar-lint, validate-deleted-files, validate-content-paths, secrets, merge-pytest-reports, coverage-pytest-analyze
-- **ruff hook**: May fail if `python` symlink is missing (only `python3` exists). Use manual flake8 fallback.
+- **ruff hook**: May fail if `python` symlink is missing (only `python3` exists). Use manual ruff fallback below.
 
 The important quality checks (pylint, mypy, pytest) run in Docker and will work locally if Docker is available.
+
+### CRITICAL: Run ruff format Before Pushing
+The CI pre-commit pipeline runs `ruff format` which enforces code formatting (not just linting). If your code is not formatted correctly, CI will fail even if lint passes. **Always run ruff format before pushing:**
+
+```bash
+# Run ruff format on changed Python files (REQUIRED before pushing)
+# This auto-fixes formatting: function signature line wrapping, dict formatting, blank lines after imports, etc.
+pip3 install ruff 2>/dev/null
+ruff format Packs/<PackName>/Integrations/<IntName>/<IntName>.py Packs/<PackName>/Integrations/<IntName>/<IntName>_test.py
+
+# Common formatting issues ruff format fixes:
+# - Function signatures unnecessarily wrapped across multiple lines (should be single line if under 130 chars)
+# - Dict literals passed to .append() need hanging indent style
+# - Missing blank line after inline import statements
+# - Trailing whitespace
+```
 
 ### Fallback: Manual Linting (when pre-commit is unavailable)
 If pre-commit fails due to repo structure or Docker issues, run linting manually:
@@ -1251,10 +1267,12 @@ If pre-commit fails due to repo structure or Docker issues, run linting manually
 # Preferred: flake8 with XSOAR standard ignores (most reliable)
 pip3 install flake8 && flake8 --max-line-length=130 --ignore=W605,F403,F405,W503,BA107 Packs/<PackName>/Integrations/<IntName>/<IntName>.py
 
-# Alternative: ruff (may have config conflicts with content repo's pyproject.toml)
+# Alternative: ruff check (linting only - does NOT check formatting)
 # NOTE: ruff >= 0.15 removed UP038 rule; content repo pyproject.toml still references it
 # Use --isolated to avoid config conflicts, or prefer flake8
 ruff check --isolated --select=E,W,F --ignore=F403,F405 Packs/<PackName>/Integrations/<IntName>/<IntName>.py
+
+# IMPORTANT: Also run ruff format (see section above) - ruff check alone is NOT sufficient
 ```
 **Note**: F403/F405 (star imports) are EXPECTED in XSOAR code due to `from CommonServerPython import *` being mandatory.
 
